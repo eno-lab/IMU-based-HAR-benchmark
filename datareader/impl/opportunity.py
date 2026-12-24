@@ -6,6 +6,15 @@ from ..core import DataReader
 
 
 class Opportunity(DataReader):
+    _sensor_metadata = {
+        0: {'location': 'back', 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        1: {'location': 'rua',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        2: {'location': 'rla',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        3: {'location': 'lua',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        4: {'location': 'lla',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        -1: {'location': 'other', 'channels': [('unknown', 32)]},
+    }
+
     def __init__(self, dataset):
 
         self._filelist = [

@@ -7,6 +7,7 @@ from ..core import DataReader
 
 
 class Uschad(DataReader):
+    _sensor_metadata = {0: {'location': 'waist', 'channels': [('acc', 3), ('gyro', 3)]}}
 
     def __init__(self, dataset):
         super().__init__(

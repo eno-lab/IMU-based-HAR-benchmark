@@ -7,6 +7,11 @@ from ..core import DataReader
 
 
 class Sho(DataReader):
+    _sensor_metadata = {
+        i: {'location': f'loc_{i}', 'channels': [
+            ('acc', 3), ('acc', 3), ('gyro', 3), ('mag', 3)]}
+        for i in range(5)
+    }
 
     def __init__(self, dataset):
         self._label_map = np.array([ # (id, tag, tag-dataset)

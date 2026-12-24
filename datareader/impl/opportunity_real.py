@@ -6,6 +6,13 @@ from ..core import DataReader
 
 
 class OpportunityReal(DataReader):
+    _sensor_metadata = {
+        **{i: {'location': loc, 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]}
+           for i, loc in enumerate(['back', 'rua', 'rla', 'lua', 'lla'])},
+        5: {'location': 'shoe_r', 'channels': [('unknown', 16)]},
+        6: {'location': 'shoe_l', 'channels': [('unknown', 16)]},
+    }
+
     def __init__(self, dataset):
         # names are from label_legend.txt of Opportunity dataset
         # except 0-ie Other, which is an additional label

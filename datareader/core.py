@@ -12,6 +12,8 @@ from .utils import parse_suffix_options as _parse_suffix_options
 
 
 class DataReader:
+    _sensor_metadata = None  # Subclasses define this
+
     def __init__(self, dataset, dataset_origin, win_size, data_cols,
             dataset_path=None, sensor_ids = None, 
             use_np_cache = False # for big dataset
@@ -94,38 +96,120 @@ class DataReader:
         if self.dataset == self.dataset_origin:
             return False
 
-        npz = os.path.exists(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.npz'))
-        i2l = os.path.exists(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.id_to_label.pkl'))
-        return npz & i2l
+        cache_dir = os.path.join(self.datapath, 'np_cache')
+        npz = os.path.exists(os.path.join(cache_dir, f'{self.dataset}.npz'))
+        i2l = os.path.exists(os.path.join(cache_dir, f'{self.dataset}.id_to_label.pkl'))
+        # sensor_ids cache required for sensor_layout() correctness
+        sids = os.path.exists(os.path.join(cache_dir, f'{self.dataset}.sensor_ids.pkl'))
+        return npz & i2l & sids
 
 
     def load_np_cache(self):
-        npf = np.load(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.npz'))
+        cache_dir = os.path.join(self.datapath, 'np_cache')
+        npf = np.load(os.path.join(cache_dir, f'{self.dataset}.npz'))
         self._X_train = npf['X_train']
         self._X_valid = npf['X_valid']
         self._X_test  = npf['X_test']
         self._y_train = npf['y_train']
         self._y_valid = npf['y_valid']
         self._y_test  = npf['y_test']
-        self._id_to_label = pickle.load(open(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.id_to_label.pkl'), 'rb'))
+        # Uses same serialization pattern as existing id_to_label (self-generated files only)
+        self._id_to_label = pickle.load(open(os.path.join(cache_dir, f'{self.dataset}.id_to_label.pkl'), 'rb'))  # noqa: pickle used for self-generated cache
+        self._sensor_ids = pickle.load(open(os.path.join(cache_dir, f'{self.dataset}.sensor_ids.pkl'), 'rb'))  # noqa: pickle used for self-generated cache
 
 
     def save_np_cache(self):
-        os.makedirs(os.path.join(self.datapath, 'np_cache'), exist_ok=True)
-        np.savez_compressed(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.npz'), 
+        cache_dir = os.path.join(self.datapath, 'np_cache')
+        os.makedirs(cache_dir, exist_ok=True)
+        np.savez_compressed(os.path.join(cache_dir, f'{self.dataset}.npz'),
                 X_train=self._X_train,
                 X_valid=self._X_valid,
                 X_test=self._X_test,
                 y_train=self._y_train,
                 y_valid=self._y_valid,
                 y_test=self._y_test)
-        pickle.dump(self.id_to_label, open(os.path.join(self.datapath, 'np_cache', f'{self.dataset}.id_to_label.pkl'), 'wb'))
+        pickle.dump(self.id_to_label, open(os.path.join(cache_dir, f'{self.dataset}.id_to_label.pkl'), 'wb'))  # noqa: pickle
+        pickle.dump(self._sensor_ids, open(os.path.join(cache_dir, f'{self.dataset}.sensor_ids.pkl'), 'wb'))  # noqa: pickle
 
 
     def gen_ispl_style_set(self):
-        return self.X_train, self.y_train, self.X_valid, self.y_valid, self.X_test, self.y_test, self.id_to_label, self.n_classes, 
+        return self.X_train, self.y_train, self.X_valid, self.y_valid, self.X_test, self.y_test, self.id_to_label, self.n_classes,
 
-   
+    def sensor_layout(self, sensor_id=None):
+        """Return sensor layout reflecting current suffix state.
+
+        Call AFTER split()/gen_ispl_style_set().
+        Returns: list of dicts, or None if _sensor_metadata undefined.
+
+        For separation mode, sensor_id selects which sensor's layout to return.
+        Default (None) returns the first sensor in _separation_target_sensor_ids.
+        """
+        if self._sensor_metadata is None:
+            return None
+
+        # Determine active sensor_ids
+        if self._separation_target_sensor_ids is not None:
+            if sensor_id is not None:
+                if sensor_id not in self._separation_target_sensor_ids:
+                    raise ValueError(
+                        f"sensor_id {sensor_id} not in separation targets {self._separation_target_sensor_ids}")
+                active_sids = [sensor_id]
+            else:
+                active_sids = [self._separation_target_sensor_ids[0]]
+        elif self._combination_target_sensor_ids is not None:
+            active_sids = self._combination_target_sensor_ids
+        else:
+            active_sids = list(self._sensor_metadata.keys())
+
+        # col_filter may have changed _sensor_ids
+        if self._sensor_ids is not None:
+            actual_sids = set(self._sensor_ids)
+            active_sids = [sid for sid in active_sids if sid in actual_sids]
+
+        # Filter + recalculate col_start/col_end with partial removal guard
+        # Iterate in _sensor_ids order (preserves actual column layout)
+        seen = []
+        if self._sensor_ids is not None:
+            for s in self._sensor_ids:
+                if s not in seen:
+                    seen.append(s)
+        else:
+            seen = sorted(self._sensor_metadata.keys())
+
+        layout = []
+        col_offset = 0
+        for sid in seen:
+            if sid not in self._sensor_metadata:
+                continue
+            meta = self._sensor_metadata[sid]
+            if sid not in active_sids:
+                continue
+
+            # Guard: partial col_filter within a sensor is not supported
+            expected_axes = sum(ch_axes for _, ch_axes in meta['channels'])
+            actual_axes = sum(1 for s in self._sensor_ids if s == sid) if self._sensor_ids else expected_axes
+            if expected_axes != actual_axes:
+                raise NotImplementedError(
+                    f"Partial col_filter for sensor {sid}: "
+                    f"expected {expected_axes} axes, got {actual_axes}. "
+                    f"sensor_layout() does not support partial column removal within a sensor.")
+
+            channels = []
+            for ch_type, ch_axes in meta['channels']:
+                channels.append({
+                    'type': ch_type,
+                    'axes': ch_axes,
+                    'col_start': col_offset,
+                    'col_end': col_offset + ch_axes,
+                })
+                col_offset += ch_axes
+            layout.append({
+                'sensor_id': sid,
+                'location': meta['location'],
+                'channels': channels,
+            })
+        return layout
+
     def split_data(self, ids, label_map, col_filter = None):
         label_to_id = {x[0]: i for i, x in enumerate(label_map)}
         self._id_to_label = [x[1] for x in label_map]
@@ -200,10 +284,11 @@ class DataReader:
             self._X_valid = self._X_valid[:,:,_filter]
             self._X_test = self._X_test[:,:,_filter]
 
+            self._sensor_ids = [s for s in self._sensor_ids if s in self._combination_target_sensor_ids]
             gc.collect()
 
             if self._with_sid:
-                _ids = np.asarray(self._sensor_ids, dtype=self._X_train.dtype)[_filter][np.newaxis, np.newaxis, :]
+                _ids = np.asarray(self._sensor_ids, dtype=self._X_train.dtype)[np.newaxis, np.newaxis, :]
                 
                 def _tmp(x):
                     __ids = np.repeat(_ids, x.shape[0], axis=0)
@@ -385,10 +470,17 @@ class DataReader:
             return f'is_{opt}' in flags and flags[f'is_{opt}']
 
         if check_flag('combination'):
-            self._combination_target_sensor_ids = flags['cmb_sids']
+            cmb_sids = flags['cmb_sids']
+            if cmb_sids is None:
+                cmb_sids = sorted(set(self._sensor_ids))
+            self._combination_target_sensor_ids = cmb_sids
             self._with_sid = flags['cmb_with_sid']
         elif check_flag('separation'):
-            self._separation_target_sensor_ids = flags['sep_sids']
+            sep_sids = flags['sep_sids']
+            if sep_sids is None:
+                # 'separation' without IDs = all sensors
+                sep_sids = sorted(set(self._sensor_ids))
+            self._separation_target_sensor_ids = sep_sids
             self._with_sid = flags['sep_with_sid']
 
         if check_flag('ratio'):

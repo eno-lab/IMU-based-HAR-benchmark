@@ -7,6 +7,9 @@ from ..core import DataReader
 
 
 class MotionSense(DataReader):
+    _sensor_metadata = {0: {'location': 'pocket', 'channels': [
+        ('angle', 3), ('acc', 3), ('gyro', 3), ('acc', 3)]}}
+
     def __init__(self, dataset):
         super().__init__(
                 dataset = dataset, 

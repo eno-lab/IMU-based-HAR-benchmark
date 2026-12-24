@@ -6,6 +6,12 @@ from ..core import DataReader
 
 
 class Pamap2(DataReader):
+    _sensor_metadata = {
+        0: {'location': 'hand',  'channels': [('acc', 3), ('acc', 3), ('gyro', 3), ('mag', 3)]},
+        1: {'location': 'chest', 'channels': [('acc', 3), ('acc', 3), ('gyro', 3), ('mag', 3)]},
+        2: {'location': 'ankle', 'channels': [('acc', 3), ('acc', 3), ('gyro', 3), ('mag', 3)]},
+    }
+
     def __init__(self, dataset):
 
         self._filelist = [

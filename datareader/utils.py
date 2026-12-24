@@ -67,6 +67,8 @@ def parse_suffix_options(dataset, dataset_origin):
 
             if option.startswith(f'separation_'):
                 sensor_ids = [int(s) for s in option[len(f'separation_'):].split("_")]
+            else:
+                sensor_ids = None  # all sensors
 
             flags['sep_sids'] = sensor_ids
             flags['sep_with_sid'] = with_sid 
@@ -80,6 +82,8 @@ def parse_suffix_options(dataset, dataset_origin):
 
             if option.startswith(f'combination_'):
                 sensor_ids = [int(s) for s in option[len(f'combination_'):].split("_")]
+            else:
+                sensor_ids = None  # all sensors
 
             flags['cmb_sids'] = sensor_ids
             flags['cmb_with_sid'] = with_sid

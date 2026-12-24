@@ -7,6 +7,12 @@ from ..core import DataReader
 
 
 class RealWorld(DataReader):
+    _sensor_metadata = {
+        i: {'location': loc, 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]}
+        for i, loc in enumerate(
+            ("chest", "forearm", "head", "shin", "thigh", "upper_arm", "waist"))
+    }
+
     def __init__(self, dataset):
 
         """

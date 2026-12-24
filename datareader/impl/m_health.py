@@ -6,6 +6,13 @@ from ..core import DataReader
 
 
 class MHealth(DataReader):
+    _sensor_metadata = {
+        0: {'location': 'chest',      'channels': [('acc', 3)]},
+        1: {'location': 'chest',      'channels': [('ecg', 2)]},
+        2: {'location': 'ankle_l',    'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+        3: {'location': 'forearm_r',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
+    }
+
     def __init__(self, dataset):
 
         self._filelist = [
