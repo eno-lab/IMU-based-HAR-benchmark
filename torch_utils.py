@@ -2,15 +2,18 @@ import torch
 import torch.utils.data as Data
 import numpy as np
 
-def calc_loss_acc_output(model, loss_function, x_data, y_data, time_callback=None):
+def calc_loss_acc_output(model, loss_function, x_data, y_data, time_callback=None, batch_size=None):
     """
        calculate loss, acc, output 
+
+       batch_size: None evaluates all the data at once. Specify it for large data to save GPU memory.
+                   The batch losses are averaged with their sizes, so loss_function must return a mean.
     """
     loss_sum_data = torch.tensor(0)
     output = []
     torch_dataset = Data.TensorDataset(torch.FloatTensor(x_data), torch.FloatTensor(y_data))
     data_loader = Data.DataLoader(dataset = torch_dataset,
-                                  batch_size = x_data.shape[0],
+                                  batch_size = batch_size or x_data.shape[0],
                                   shuffle = False)
 
     if time_callback is not None:
@@ -28,7 +31,7 @@ def calc_loss_acc_output(model, loss_function, x_data, y_data, time_callback=Non
                 output_bc.unsqueeze_(dim=0)
                 
             loss_bc = loss_function(output_bc, y)
-            loss_sum_data = loss_sum_data + loss_bc
+            loss_sum_data = loss_sum_data + loss_bc * (x.shape[0] / x_data.shape[0])
 
             output.extend(output_bc.cpu().data.numpy())
     

@@ -253,5 +253,9 @@ We are welcome to register the performance of new algorithms. Please let us know
 # Dataset settings 
 Please see [wiki](https://github.com/eno-lab/IMU-based-HAR-benchmark/wiki)
 
+# Known Limitations
+
+- `extra_callbacks`: Model modules can provide `get_extra_callbacks(model, config)` to inject training callbacks. This is currently supported in the Keras training path only. The PyTorch training path does not call extra callbacks.
+
 # Acknowledgement
 This bemchmark system is forked from iSPLInception ( https://github.com/rmutegeki/iSPLInception/ ).

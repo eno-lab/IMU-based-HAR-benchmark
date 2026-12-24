@@ -385,8 +385,10 @@ for dataset in datasets:
                         #--------------------------------------------------------------#
                         try:
                             # Train and evaluate the current model on the dataset. Save the trained models and histories
+                            # NOTE: extra_callbacks is Keras-only. PyTorch training path does not support this.
+                            extra_callbacks = mod.get_extra_callbacks(model, hyperparameters) if hasattr(mod, 'get_extra_callbacks') else []
                             model, history, best_model_path = evaluate_model(model, X_train, y_train, X_val, y_val,
-                                                            early_stopping_patience=early_stopping_patience, 
+                                                            early_stopping_patience=early_stopping_patience,
                                                             boot_strap_epochs = args.boot_strap_epochs,
                                                             _epochs=epochs, _save_name=save_name, _log_dir=log_dir,
                                                             shuffle_on_train = shuffle_on_train,
@@ -394,7 +396,8 @@ for dataset in datasets:
                                                             lr_magnif_on_plateau = args.lr_magnif_on_plateau,
                                                             reduce_lr_on_plateau_patience=reduce_lr_on_plateau_patience,
                                                             show_epoch_time_detail = args.show_epoch_time_detail,
-                                                            framework_name=framework_name)
+                                                            framework_name=framework_name,
+                                                            extra_callbacks=extra_callbacks)
 
 
                             print('###############################################################################')
@@ -465,6 +468,15 @@ for dataset in datasets:
                                 model.save(_save_model_path) 
 
                             # Results for each model
+                            train_scores = model.evaluate(X_train, y_train, verbose=0)
+                            train_pred_probs = model.predict(X_train, verbose=0)
+                            train_mf1 = f1_score(
+                                y_train.argmax(1),
+                                train_pred_probs.argmax(1),
+                                average="macro",
+                                labels=list(range(n_classes)),
+                                zero_division=0,
+                            )
                             val_scores = model.evaluate(X_val, y_val, verbose=1)
                             val_pred_probs = model.predict(X_val)
                             tr_taus, _, _ = optimize_thresholds_coordinate_descent(
@@ -479,6 +491,7 @@ for dataset in datasets:
                                 labels=list(range(n_classes)),
                                 zero_division=0,
                             )
+                            print(f"train mf1: {train_mf1:.4f} (loss: {train_scores[0]:.4f})")
                             print(f"original val mf1: {orig_val_mf1}")
                             print(f"optimized val mf1: {val_mf1}")
                             print("Val confusion matrix:")
@@ -500,12 +513,19 @@ for dataset in datasets:
                                 torch.save(model.state_dict(), _save_model_path) 
 
                             from torch_utils import calc_loss_acc_output
-                            model.eval()
+                            model.eval()  # noqa: eval is torch's inference mode, not Python eval()
                             loss_function = model.get_loss_function()
+                            loss_train, acc_train, train_preds = calc_loss_acc_output(model, loss_function, X_train, y_train, batch_size=batch_size)
+                            train_scores = [loss_train, acc_train]
+                            train_mf1 = f1_score(
+                                y_train.argmax(1), train_preds,
+                                average="macro", labels=list(range(n_classes)), zero_division=0,
+                            )
                             loss_val, acc_val, val_predictions = calc_loss_acc_output(model, loss_function, X_val, y_val)
                             loss_test, acc_test, predictions = calc_loss_acc_output(model, loss_function, X_test, y_test)
+                            print(f"train mf1: {train_mf1:.4f} (loss: {loss_train:.4f})")
 
-                            # TODO implement tau based post mf1 optimization 
+                            # TODO implement tau based post mf1 optimization
 
                             model.train()
                             val_scores = [loss_val, acc_val]
@@ -520,6 +540,8 @@ for dataset in datasets:
                         report.write('###############################################################################\n')
 
                         report.write('\n\n')
+                        report.write(f"Train MF1: {train_mf1}\n")
+                        report.write(f"Train Loss: {train_scores[0]}\n")
                         report.write(f"Test Accuracy: {scores[1] * 100}\n")
                         report.write(f"Test Loss: {scores[0]}\n")
                         report.write('\n\n\n')
