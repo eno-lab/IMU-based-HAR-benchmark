@@ -180,5 +180,8 @@ backup*
 *.db
 parallel*
 
+# Local experiment tools
+local_experiment_tools/
+
 # Claude Code
 CLAUDE.md

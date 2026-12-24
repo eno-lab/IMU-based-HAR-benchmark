@@ -44,6 +44,7 @@ parser.add_argument('--mixed_precision', default=None)
 parser.add_argument('--pretrained_model', default=None)
 parser.add_argument('--label_smoothing', type=zero_one_float_type, default=0.0, help='0 disables the feature, min=0, max=1')
 parser.add_argument('--skip_train', action='store_true')
+parser.add_argument('--load_weights_only', action='store_true')
 parser.add_argument('--best_selection_metrics', default='mf1')
 parser.add_argument('--optuna', action='store_true')
 parser.add_argument('--optuna_study_suffix', default='')
@@ -349,7 +350,7 @@ for dataset in datasets:
 
                         hyperparameters.update(_config_overrides)
 
-                        if args.pretrained_model is not None and args.skip_train:
+                        if args.pretrained_model is not None and args.skip_train and not args.load_weights_only:
                             if framework_name in ('tensorflow', 'keras'):
                                 model = keras.saving.load_model(args.pretrained_model)
                         else:
@@ -359,8 +360,8 @@ for dataset in datasets:
 
                         if args.pretrained_model is not None:
                             if framework_name in ('tensorflow', 'keras'):
-                                if not args.skip_train:
-                                    model.load_weights(args.pretrained_model) 
+                                if not args.skip_train or args.load_weights_only:
+                                    model.load_weights(args.pretrained_model)
                             elif framework_name in ('pytorch', 'torch'):
                                 model.load_state_dict(torch.load(args.pretrained_model, weights_only=True))
                             else:
