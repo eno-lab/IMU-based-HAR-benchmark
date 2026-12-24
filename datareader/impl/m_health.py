@@ -6,6 +6,7 @@ from ..core import DataReader
 
 
 class MHealth(DataReader):
+    _source_hz = 50
     _sensor_metadata = {
         0: {'location': 'chest',      'channels': [('acc', 3)]},
         1: {'location': 'chest',      'channels': [('ecg', 2)]},

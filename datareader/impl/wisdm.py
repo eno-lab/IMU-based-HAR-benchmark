@@ -8,6 +8,7 @@ from ..utils import interp_nans, to_categorical
 
 
 class Wisdm(DataReader):
+    _source_hz = 20
     _sensor_metadata = {0: {'location': 'unknown', 'channels': [('acc', 3)]}}
 
     def __init__(self, dataset):

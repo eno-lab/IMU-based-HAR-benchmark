@@ -87,6 +87,13 @@ def parse_suffix_options(dataset, dataset_origin):
 
             flags['cmb_sids'] = sensor_ids
             flags['cmb_with_sid'] = with_sid
+        elif option.startswith('resample_'):
+            check_duplicated('resample')
+            parts = option[len('resample_'):].split('_')
+            if len(parts) != 2:
+                raise ValueError(f"resample suffix must be resample_Hz_WinSize, got: {option}")
+            flags['resample_hz'] = int(parts[0])
+            flags['resample_win'] = int(parts[1])
         else:
             remaining.append(ix)
 

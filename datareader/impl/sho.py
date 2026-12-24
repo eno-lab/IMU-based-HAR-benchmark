@@ -7,6 +7,7 @@ from ..core import DataReader
 
 
 class Sho(DataReader):
+    _source_hz = 50
     _sensor_metadata = {
         i: {'location': f'loc_{i}', 'channels': [
             ('acc', 3), ('acc', 3), ('gyro', 3), ('mag', 3)]}

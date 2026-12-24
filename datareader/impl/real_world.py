@@ -7,6 +7,7 @@ from ..core import DataReader
 
 
 class RealWorld(DataReader):
+    _source_hz = 50
     _sensor_metadata = {
         i: {'location': loc, 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]}
         for i, loc in enumerate(

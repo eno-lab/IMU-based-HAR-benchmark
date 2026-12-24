@@ -6,6 +6,7 @@ from ..core import DataReader
 
 
 class Mighar(DataReader):
+    _source_hz = 100
     _sensor_metadata = {i: {'location': f'mesh_{i}', 'channels': [
         ('acc', 3), ('gyro', 3), ('mag', 3)]} for i in range(396)}
 

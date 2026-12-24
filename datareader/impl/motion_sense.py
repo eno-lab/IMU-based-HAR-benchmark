@@ -7,6 +7,7 @@ from ..core import DataReader
 
 
 class MotionSense(DataReader):
+    _source_hz = 50
     _sensor_metadata = {0: {'location': 'pocket', 'channels': [
         ('angle', 3), ('acc', 3), ('gyro', 3), ('acc', 3)]}}
 

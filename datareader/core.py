@@ -12,6 +12,7 @@ from .utils import parse_suffix_options as _parse_suffix_options
 
 
 class DataReader:
+    _source_hz = None  # Subclasses define this (sampling rate in Hz)
     _sensor_metadata = None  # Subclasses define this
 
     def __init__(self, dataset, dataset_origin, win_size, data_cols,
@@ -48,6 +49,9 @@ class DataReader:
         self._with_sid = False
         self._separation_target_sensor_ids = None
         self._combination_target_sensor_ids = None
+        self._mask_train = None
+        self._mask_valid = None
+        self._mask_test = None
 
         self.init_params_dependig_on_dataest()
 
@@ -62,6 +66,8 @@ class DataReader:
             else:
                 self.read_data()
                 self.save_data()
+
+            self._apply_resample_if_needed()
 
             self.parse_and_run_data_split_rule()
 
@@ -113,6 +119,10 @@ class DataReader:
         self._y_train = npf['y_train']
         self._y_valid = npf['y_valid']
         self._y_test  = npf['y_test']
+        if 'mask_train' in npf:
+            self._mask_train = npf['mask_train']
+            self._mask_valid = npf['mask_valid']
+            self._mask_test  = npf['mask_test']
         # Uses same serialization pattern as existing id_to_label (self-generated files only)
         self._id_to_label = pickle.load(open(os.path.join(cache_dir, f'{self.dataset}.id_to_label.pkl'), 'rb'))  # noqa: pickle used for self-generated cache
         self._sensor_ids = pickle.load(open(os.path.join(cache_dir, f'{self.dataset}.sensor_ids.pkl'), 'rb'))  # noqa: pickle used for self-generated cache
@@ -121,13 +131,18 @@ class DataReader:
     def save_np_cache(self):
         cache_dir = os.path.join(self.datapath, 'np_cache')
         os.makedirs(cache_dir, exist_ok=True)
-        np.savez_compressed(os.path.join(cache_dir, f'{self.dataset}.npz'),
+        save_kwargs = dict(
                 X_train=self._X_train,
                 X_valid=self._X_valid,
                 X_test=self._X_test,
                 y_train=self._y_train,
                 y_valid=self._y_valid,
                 y_test=self._y_test)
+        if self._mask_train is not None:
+            save_kwargs['mask_train'] = self._mask_train
+            save_kwargs['mask_valid'] = self._mask_valid
+            save_kwargs['mask_test']  = self._mask_test
+        np.savez_compressed(os.path.join(cache_dir, f'{self.dataset}.npz'), **save_kwargs)
         pickle.dump(self.id_to_label, open(os.path.join(cache_dir, f'{self.dataset}.id_to_label.pkl'), 'wb'))  # noqa: pickle
         pickle.dump(self._sensor_ids, open(os.path.join(cache_dir, f'{self.dataset}.sensor_ids.pkl'), 'wb'))  # noqa: pickle
 
@@ -210,6 +225,77 @@ class DataReader:
             })
         return layout
 
+    def _resample_data(self, target_hz, target_win):
+        """Resample windowed _data['X'] from _source_hz to target_hz, pad/trim to target_win.
+
+        Creates _data['mask'] (N, target_win) float32: 1=data, 0=zero-pad.
+        """
+        from math import gcd
+        from scipy.signal import resample_poly
+
+        source_hz = self._source_hz
+        if source_hz is None:
+            raise ValueError(f"_source_hz not defined for {self.__class__.__name__}")
+
+        X = self._data['X']  # (N, source_win, C)
+        N, source_win, C = X.shape
+        orig_dtype = X.dtype
+
+        if source_hz != target_hz:
+            g = gcd(target_hz, source_hz)
+            up = target_hz // g
+            down = source_hz // g
+            X = resample_poly(X, up, down, axis=1)
+
+        resampled_len = X.shape[1]
+
+        if resampled_len < target_win:
+            X = np.pad(X, ((0, 0), (0, target_win - resampled_len), (0, 0)))
+            mask = np.zeros((N, target_win), dtype=np.float32)
+            mask[:, :resampled_len] = 1.0
+        elif resampled_len > target_win:
+            print(f"[WARNING] Resampled length {resampled_len} > target_win {target_win}, trimming.")
+            X = X[:, :target_win, :]
+            mask = np.ones((N, target_win), dtype=np.float32)
+        else:
+            mask = np.ones((N, target_win), dtype=np.float32)
+
+        self._data['X'] = X.astype(orig_dtype)
+        self._data['mask'] = mask
+        self._win_size = target_win
+
+
+    def _apply_resample_if_needed(self):
+        """Check resample suffix and apply resampling with h5 cache."""
+        _, flags = self.parse_suffix_options()
+        if not flags.get('is_resample'):
+            return
+
+        target_hz = flags['resample_hz']
+        target_win = flags['resample_win']
+
+        cache_path = os.path.join(
+            self.datapath, f'{self.dataset_origin}_resample_{target_hz}_{target_win}.h5')
+
+        if os.path.exists(cache_path):
+            print(f"Loading resampled cache: {cache_path}")
+            with h5py.File(cache_path, 'r') as f:
+                self._data['X'] = np.array(f['X'])
+                self._data['y'] = np.array(f['y'])
+                self._data['id'] = np.array(f['id'])
+                self._data['mask'] = np.array(f['mask'])
+            self._win_size = self._data['X'].shape[1]
+        else:
+            print(f"Resampling: {self._source_hz}Hz -> {target_hz}Hz, win {self._win_size} -> {target_win}")
+            self._resample_data(target_hz, target_win)
+            print(f"Saving resampled cache: {cache_path}")
+            with h5py.File(cache_path, mode='w') as f:
+                f.create_dataset('X', data=self._data['X'])
+                f.create_dataset('y', data=self._data['y'])
+                f.create_dataset('id', data=self._data['id'])
+                f.create_dataset('mask', data=self._data['mask'])
+
+
     def split_data(self, ids, label_map, col_filter = None):
         label_to_id = {x[0]: i for i, x in enumerate(label_map)}
         self._id_to_label = [x[1] for x in label_map]
@@ -246,6 +332,12 @@ class DataReader:
         self._y_valid = _y[_y_f_valid] # copy, but small
         self._y_test =  _y[_y_f_test] # copy, but small
 
+        _mask = self._data.get('mask')
+        if _mask is not None:
+            self._mask_train = _mask[_X_f_train]
+            self._mask_valid = _mask[_X_f_valid]
+            self._mask_test  = _mask[_X_f_test]
+
         if self._ratio is not None:
             print("[WARNING] Ratio option is specified. The train/valid/test splits are changed from normal one.")
             _X = np.concatenate([self._X_train, self._X_valid, self._X_test], axis=0)
@@ -268,6 +360,12 @@ class DataReader:
             self._y_valid = _y[ix_valid]
             self._y_test = _y[ix_test]
 
+            if self._mask_train is not None:
+                _m = np.concatenate([self._mask_train, self._mask_valid, self._mask_test], axis=0)
+                self._mask_train = _m[ix_train]
+                self._mask_valid = _m[ix_valid]
+                self._mask_test = _m[ix_test]
+
         self.handling_separation_sensor_settings()
         self.handling_combination_sensor_settings()
 
@@ -289,7 +387,7 @@ class DataReader:
 
             if self._with_sid:
                 _ids = np.asarray(self._sensor_ids, dtype=self._X_train.dtype)[np.newaxis, np.newaxis, :]
-                
+
                 def _tmp(x):
                     __ids = np.repeat(_ids, x.shape[0], axis=0)
                     return np.concatenate([x, __ids], axis=1)
@@ -300,6 +398,14 @@ class DataReader:
                 gc.collect()
                 self._X_valid = _tmp(self._X_valid)
                 gc.collect()
+
+                # Extend mask for the extra sid timestep (mark as valid data)
+                if self._mask_train is not None:
+                    def _extend_mask(m):
+                        return np.concatenate([m, np.ones((m.shape[0], 1), dtype=m.dtype)], axis=1)
+                    self._mask_train = _extend_mask(self._mask_train)
+                    self._mask_valid = _extend_mask(self._mask_valid)
+                    self._mask_test  = _extend_mask(self._mask_test)
 
 
     def handling_separation_sensor_settings(self):
@@ -327,6 +433,11 @@ class DataReader:
             self._y_train = np.concatenate([self._y_train for _ in self._separation_target_sensor_ids], 0)
             self._y_test= np.concatenate([self._y_test for _ in self._separation_target_sensor_ids], 0)
             self._y_valid= np.concatenate([self._y_valid for _ in self._separation_target_sensor_ids], 0)
+
+            if self._mask_train is not None:
+                self._mask_train = np.concatenate([self._mask_train for _ in self._separation_target_sensor_ids], 0)
+                self._mask_valid = np.concatenate([self._mask_valid for _ in self._separation_target_sensor_ids], 0)
+                self._mask_test  = np.concatenate([self._mask_test  for _ in self._separation_target_sensor_ids], 0)
 
             if self._with_sid:
                 def _tmp(x):
@@ -573,3 +684,18 @@ class DataReader:
     @property
     def y_test(self):
         return self._y_test
+
+
+    @property
+    def mask_train(self):
+        return self._mask_train
+
+
+    @property
+    def mask_valid(self):
+        return self._mask_valid
+
+
+    @property
+    def mask_test(self):
+        return self._mask_test

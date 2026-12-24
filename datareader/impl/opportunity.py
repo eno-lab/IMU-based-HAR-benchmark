@@ -6,6 +6,7 @@ from ..core import DataReader
 
 
 class Opportunity(DataReader):
+    _source_hz = 30
     _sensor_metadata = {
         0: {'location': 'back', 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},
         1: {'location': 'rua',  'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]},

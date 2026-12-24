@@ -6,6 +6,7 @@ from ..core import DataReader
 
 
 class OpportunityReal(DataReader):
+    _source_hz = 30
     _sensor_metadata = {
         **{i: {'location': loc, 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]}
            for i, loc in enumerate(['back', 'rua', 'rla', 'lua', 'lla'])},

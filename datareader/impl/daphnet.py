@@ -7,6 +7,7 @@ from ..core import DataReader
 
 
 class Daphnet(DataReader):
+    _source_hz = 64
     _sensor_metadata = {
         0: {'location': 'ankle_l', 'channels': [('acc', 3)]},
         1: {'location': 'thigh_l', 'channels': [('acc', 3)]},
