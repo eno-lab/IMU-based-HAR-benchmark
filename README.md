@@ -166,7 +166,8 @@ This extra values should be removed at input mapping phases of DNN.
 ```-losocv_n```
 
 For example, if \['pamap2-losocv_1'\] is specified, the data of subject 1 is used for test data.
-The following sort is suitable to run LOSOCV, \[f'pamap2-losocv_{i}' for i in range(1, 10)\].
+The following sort is suitable to run LOSOCV, \[f'pamap2-losocv_{i}' for i in range(1, 9)\].
+Subject 9 of PAMAP2 has rope jumping only, which the default setting does not use, so there is nothing to test on.
 
 Several DataReaders do not support this LOSOCV option, such as the DataReader for the Opportunity. 
 
