@@ -45,7 +45,7 @@ class MHealth(DataReader):
         else:
             subjects['validation'] = [5]
 
-        subjects['train'] = [i for i in range(8) if (
+        subjects['train'] = [i for i in range(10) if (
             i not in subjects['test'] and 
             i not in subjects['validation']
             )]
