@@ -599,7 +599,7 @@ for dataset in datasets:
                             os.remove(save_name)
                         if best_model_weight_path:
                             import shutil
-                            winner_ext = 'keras' if IS_KERAS_VERSION_GE_3 else 'h5'
+                            winner_ext = os.path.splitext(best_model_weight_path)[1].lstrip('.')
                             winner_path = os.path.abspath(os.path.join(
                                 'trained_models', dataset, f"{file_prefix}_winner_model.{winner_ext}"))
                             shutil.copy2(best_model_weight_path, winner_path)
