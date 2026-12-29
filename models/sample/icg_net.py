@@ -1,19 +1,23 @@
-from tensorflow.keras import Input
-from tensorflow.keras.layers import Conv1D, Concatenate, Dense, \
-        TimeDistributed, BatchNormalization, Flatten, MaxPooling1D,\
-        Dropout
-from tensorflow.keras.models import Model, Sequential
-from tensorflow.keras.optimizers import Adam
-from tensorflow.keras.regularizers import l2
-import tensorflow as tf
+from keras import Input
+from keras.layers import Conv2D, Concatenate, Dense, \
+        BatchNormalization, Flatten, MaxPooling2D,\
+        Dropout, Reshape
+from keras.models import Model, Sequential
+from keras.optimizers import Adam
+from keras.regularizers import l2
+from keras import ops
 
 #
 # Dua, N., Singh, S.N., Semwal, V.B. et al. 
 # Inception inspired CNN-GRU hybrid network for human activity recognition. 
 # Multimed Tools Appl 82, 5369–5403 (2023). https://doi.org/10.1007/s11042-021-11885-x
-# 
+#
+# Keras 3 port of models/sample/keras2/icg_net.py.
+# Not guaranteed to reproduce the performance of the Keras 2 version.
+# Conv2D with (1, k) kernels replaces TimeDistributed(Conv1D), which is very slow on Keras 3.
+#
 
-from tensorflow.keras.layers import GRU
+from keras.layers import GRU
 def icg_net(x_shape,
            n_classes,
            out_loss, 
@@ -26,31 +30,31 @@ def icg_net(x_shape,
 
     inputs = Input(_input_shape)
     x = inputs
-    x = tf.expand_dims(x, 3)
+    x = ops.expand_dims(x, 3)
 
     x1 = Sequential([
-        TimeDistributed(Conv1D(32, 1, padding="same", activation="relu")),
+        Conv2D(32, (1, 1), padding="same", activation="relu"),
         Dropout(0.3),
-        TimeDistributed(Conv1D(8, 1, padding="same", activation="relu"))
+        Conv2D(8, (1, 1), padding="same", activation="relu")
     ])(x)
     x2 = Sequential([
-        TimeDistributed(Conv1D(64, 3, padding="same", activation="relu")),
+        Conv2D(64, (1, 3), padding="same", activation="relu"),
         Dropout(0.3),
-        TimeDistributed(Conv1D(16, 1, padding="same", activation="relu")),
+        Conv2D(16, (1, 1), padding="same", activation="relu"),
     ])(x)
     x3 = Sequential([
-        TimeDistributed(Conv1D(64, 5, padding="same", activation="relu")),
+        Conv2D(64, (1, 5), padding="same", activation="relu"),
         Dropout(0.3),
-        TimeDistributed(Conv1D(16, 1, padding="same", activation="relu")),
+        Conv2D(16, (1, 1), padding="same", activation="relu"),
     ])(x)
     x4 = Sequential([
-        TimeDistributed(Conv1D(64, 11, padding="same", activation="relu")), 
+        Conv2D(64, (1, 11), padding="same", activation="relu"), 
         Dropout(0.3),
-        TimeDistributed(Conv1D(16, 1, padding="same", activation="relu")),
+        Conv2D(16, (1, 1), padding="same", activation="relu"),
     ])(x)
     x = Concatenate()([x1, x2, x3, x4])
-    x = TimeDistributed(MaxPooling1D(2))(x)
-    x = TimeDistributed(Flatten())(x)
+    x = MaxPooling2D((1, 2))(x)
+    x = Reshape((x.shape[1], -1))(x)
     x = GRU(32, return_sequences=True)(x)
     x = Dropout(0.3)(x)
     x = GRU(16, return_sequences=True)(x)

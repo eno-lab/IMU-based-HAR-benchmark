@@ -179,3 +179,12 @@ tmp*
 backup*
 *.db
 parallel*
+
+# Local experiment tools
+local_experiment_tools/
+
+# Claude Code
+CLAUDE.md
+
+# Models placed by users (see [Related repositories] in the README), e.g. rTsfNet
+models/tsf

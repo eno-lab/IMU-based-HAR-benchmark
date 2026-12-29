@@ -2,10 +2,18 @@ import csv
 import os
 
 import numpy as np
+import pandas as pd
 from ..core import DataReader
 
 
 class Daphnet(DataReader):
+    _source_hz = 64
+    _sensor_metadata = {
+        0: {'location': 'ankle_l', 'channels': [('acc', 3)]},
+        1: {'location': 'thigh_l', 'channels': [('acc', 3)]},
+        2: {'location': 'trunk',   'channels': [('acc', 3)]},
+    }
+
     def __init__(self, dataset):
         self._subjects = [
                 ['S01R01.txt', 'S01R02.txt'],

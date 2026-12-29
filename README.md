@@ -177,7 +177,8 @@ This extra values should be removed at input mapping phases of DNN.
 ```-losocv_n```
 
 For example, if \['pamap2-losocv_1'\] is specified, the data of subject 1 is used for test data.
-The following sort is suitable to run LOSOCV, \[f'pamap2-losocv_{i}' for i in range(1, 10)\].
+The following sort is suitable to run LOSOCV, \[f'pamap2-losocv_{i}' for i in range(1, 9)\].
+Subject 9 of PAMAP2 has rope jumping only, which the default setting does not use, so there is nothing to test on.
 
 Several DataReaders do not support this LOSOCV option, such as the DataReader for the Opportunity. 
 
@@ -264,6 +265,10 @@ We are welcome to register the performance of new algorithms. Please let us know
 
 # Dataset settings 
 Please see [wiki](https://github.com/eno-lab/IMU-based-HAR-benchmark/wiki)
+
+# Known Limitations
+
+- `extra_callbacks`: Model modules can provide `get_extra_callbacks(model, config)` to inject training callbacks. This is currently supported in the Keras training path only. The PyTorch training path does not call extra callbacks.
 
 # Acknowledgement
 This bemchmark system is forked from iSPLInception ( https://github.com/rmutegeki/iSPLInception/ ).

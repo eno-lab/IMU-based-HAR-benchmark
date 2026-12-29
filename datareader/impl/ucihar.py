@@ -6,6 +6,11 @@ from ..core import DataReader
 
 
 class Ucihar(DataReader):
+    _source_hz = 50
+    _sensor_metadata = {
+        0: {'location': 'waist', 'channels': [('acc', 3), ('gyro', 3), ('acc', 3)]},
+    }
+
     def __init__(self, dataset):
 
         self._ispl = False

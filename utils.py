@@ -12,7 +12,8 @@ def evaluate_model(_model, _X_train, _y_train, _X_test, _y_test,
                    lr_magnif_on_plateau=0.8,
                    reduce_lr_on_plateau_patience=10,
                    show_epoch_time_detail=False,
-                   framework_name='tensorflow'):
+                   framework_name='tensorflow',
+                   extra_callbacks=None):
     """
     Returns the best trained model and history objects of the currently provided train & test set
     """
@@ -101,6 +102,9 @@ def evaluate_model(_model, _X_train, _y_train, _X_test, _y_test,
 
     if framework_name in ('tensorflow', 'keras'):
         callbacks = []
+        # NOTE: extra_callbacks is Keras-only. PyTorch path does not support this.
+        if extra_callbacks:
+            callbacks.extend(extra_callbacks)
         if time_callback is not None:
             callbacks.append(time_callback)
         callbacks.append(StopWithNan())

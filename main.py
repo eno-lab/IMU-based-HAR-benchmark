@@ -1,5 +1,6 @@
 import os
 import gc
+import inspect
 import sys
 import re
 import pandas as pd
@@ -44,13 +45,16 @@ parser.add_argument('--mixed_precision', default=None)
 parser.add_argument('--pretrained_model', default=None)
 parser.add_argument('--label_smoothing', type=zero_one_float_type, default=0.0, help='0 disables the feature, min=0, max=1')
 parser.add_argument('--skip_train', action='store_true')
+parser.add_argument('--load_weights_only', action='store_true')
 parser.add_argument('--best_selection_metrics', default='mf1')
 parser.add_argument('--optuna', action='store_true')
 parser.add_argument('--optuna_study_suffix', default='')
 parser.add_argument('--optuna_num_of_trial', type=int, default=10)
 parser.add_argument('--optuna_nsga_ii_population_size', type=int, default=32)
-parser.add_argument('--optuna_predefine_params_N', type=int, default=0, 
+parser.add_argument('--optuna_predefine_params_N', type=int, default=0,
         help='0 disables the feature, and -1 uses the value of optuna_nsga_ii_population_size')
+parser.add_argument('--optuna_elite_max', type=int, default=0,
+        help='Max number of elite Pareto front trials to re-inject (0=disabled)')
 parser.add_argument('--optuna_predefined_trials_dir', default='optuna_predefined_trials')
 parser.add_argument('--optuna_invalid_predefined_trials_dir', default='optuna_invalid_predefined_trials')
 parser.add_argument('--optuna_running_predefined_trials_dir', default='optuna_running_predefined_trials')
@@ -65,6 +69,16 @@ parser.add_argument('--show_epoch_time_detail', action='store_true')
 parser.add_argument('--keras_no_jit', action='store_true')
 parser.add_argument('--tf_debug_v2', action='store_true')
 parser.add_argument('--tf_debug_v2_log_dir', default='tfdbg2_logdir')
+parser.add_argument('--config_overrides', default=None,
+                    help='Override model config values. Format: key=value,key=value (values are auto-cast to int/float)')
+parser.add_argument('--write_result_json', default=None,
+                    help='Write training results to this JSON path (non-Optuna mode)')
+parser.add_argument('--optuna_num_seeds', type=int, default=1,
+                    help='Number of seeds per trial for aggregation (1=no aggregation)')
+parser.add_argument('--file_prefix_postfix', default=None,
+                    help='Postfix appended to file_prefix for isolating model files (e.g. checkpoints, reports)')
+parser.add_argument('--file_prefix_override', default=None,
+                    help='Override file_prefix entirely (no timestamp). Use for predictable model save paths.')
 
 args = parser.parse_args()
 
@@ -155,7 +169,12 @@ else:
 for dataset in datasets:
 
     dataset_origin = dataset.split('-')[0]
-    file_prefix = f"{training_id}_{model_name}_{dataset}"
+    if args.file_prefix_override:
+        file_prefix = args.file_prefix_override
+    else:
+        file_prefix = f"{training_id}_{model_name}_{dataset}"
+        if args.file_prefix_postfix:
+            file_prefix = f"{file_prefix}_{args.file_prefix_postfix}"
 
     if args.optuna and not args.optuna_run_a_predefined_trial and not args.optuna_tell_predefined_trial_results:
         if args.optuna_study_suffix:
@@ -167,7 +186,7 @@ for dataset in datasets:
 
         directions = ["maximize", "maximize"]
         try:
-            mod.get_optim_optional_objective_value_order(directions, dataset)
+            directions = mod.get_optim_optional_objective_value_order(directions, dataset)
         except AttributeError:
             pass
         #except TypeError as e:
@@ -309,12 +328,32 @@ for dataset in datasets:
                 for _ in range(1):
 
                     try:
+                        # Parse config_overrides once
+                        _config_overrides = {}
+                        if args.config_overrides:
+                            for kv in args.config_overrides.split(','):
+                                k, v = kv.split('=')
+                                k = k.strip()
+                                v = v.strip()
+                                for cast in (int, float):
+                                    try:
+                                        v = cast(v)
+                                        break
+                                    except ValueError:
+                                        continue
+                                _config_overrides[k] = v
+
                         if args.optuna:
                             hyperparameters  = mod.get_optim_config(dataset, trial, lr_magnif=lr_magnif)
                         else:
-                            hyperparameters  = mod.get_config(dataset, lr_magnif=lr_magnif)
+                            # Only some models take config_overrides here; for the others, the update below is enough
+                            takes = 'config_overrides' in inspect.signature(mod.get_config).parameters
+                            hyperparameters  = mod.get_config(dataset, lr_magnif=lr_magnif,
+                                                              **({'config_overrides': _config_overrides} if takes else {}))
 
-                        if args.pretrained_model is not None and args.skip_train:
+                        hyperparameters.update(_config_overrides)
+
+                        if args.pretrained_model is not None and args.skip_train and not args.load_weights_only:
                             if framework_name in ('tensorflow', 'keras'):
                                 model = keras.saving.load_model(args.pretrained_model)
                         else:
@@ -324,8 +363,8 @@ for dataset in datasets:
 
                         if args.pretrained_model is not None:
                             if framework_name in ('tensorflow', 'keras'):
-                                if not args.skip_train:
-                                    model.load_weights(args.pretrained_model) 
+                                if not args.skip_train or args.load_weights_only:
+                                    model.load_weights(args.pretrained_model)
                             elif framework_name in ('pytorch', 'torch'):
                                 model.load_state_dict(torch.load(args.pretrained_model, weights_only=True))
                             else:
@@ -349,8 +388,10 @@ for dataset in datasets:
                         #--------------------------------------------------------------#
                         try:
                             # Train and evaluate the current model on the dataset. Save the trained models and histories
+                            # NOTE: extra_callbacks is Keras-only. PyTorch training path does not support this.
+                            extra_callbacks = mod.get_extra_callbacks(model, hyperparameters) if hasattr(mod, 'get_extra_callbacks') else []
                             model, history, best_model_path = evaluate_model(model, X_train, y_train, X_val, y_val,
-                                                            early_stopping_patience=early_stopping_patience, 
+                                                            early_stopping_patience=early_stopping_patience,
                                                             boot_strap_epochs = args.boot_strap_epochs,
                                                             _epochs=epochs, _save_name=save_name, _log_dir=log_dir,
                                                             shuffle_on_train = shuffle_on_train,
@@ -358,7 +399,8 @@ for dataset in datasets:
                                                             lr_magnif_on_plateau = args.lr_magnif_on_plateau,
                                                             reduce_lr_on_plateau_patience=reduce_lr_on_plateau_patience,
                                                             show_epoch_time_detail = args.show_epoch_time_detail,
-                                                            framework_name=framework_name)
+                                                            framework_name=framework_name,
+                                                            extra_callbacks=extra_callbacks)
 
 
                             print('###############################################################################')
@@ -429,6 +471,15 @@ for dataset in datasets:
                                 model.save(_save_model_path) 
 
                             # Results for each model
+                            train_scores = model.evaluate(X_train, y_train, verbose=0)
+                            train_pred_probs = model.predict(X_train, verbose=0)
+                            train_mf1 = f1_score(
+                                y_train.argmax(1),
+                                train_pred_probs.argmax(1),
+                                average="macro",
+                                labels=list(range(n_classes)),
+                                zero_division=0,
+                            )
                             val_scores = model.evaluate(X_val, y_val, verbose=1)
                             val_pred_probs = model.predict(X_val)
                             tr_taus, _, _ = optimize_thresholds_coordinate_descent(
@@ -443,6 +494,7 @@ for dataset in datasets:
                                 labels=list(range(n_classes)),
                                 zero_division=0,
                             )
+                            print(f"train mf1: {train_mf1:.4f} (loss: {train_scores[0]:.4f})")
                             print(f"original val mf1: {orig_val_mf1}")
                             print(f"optimized val mf1: {val_mf1}")
                             print("Val confusion matrix:")
@@ -464,12 +516,19 @@ for dataset in datasets:
                                 torch.save(model.state_dict(), _save_model_path) 
 
                             from torch_utils import calc_loss_acc_output
-                            model.eval()
+                            model.eval()  # noqa: eval is torch's inference mode, not Python eval()
                             loss_function = model.get_loss_function()
+                            loss_train, acc_train, train_preds = calc_loss_acc_output(model, loss_function, X_train, y_train, batch_size=batch_size)
+                            train_scores = [loss_train, acc_train]
+                            train_mf1 = f1_score(
+                                y_train.argmax(1), train_preds,
+                                average="macro", labels=list(range(n_classes)), zero_division=0,
+                            )
                             loss_val, acc_val, val_predictions = calc_loss_acc_output(model, loss_function, X_val, y_val)
                             loss_test, acc_test, predictions = calc_loss_acc_output(model, loss_function, X_test, y_test)
+                            print(f"train mf1: {train_mf1:.4f} (loss: {loss_train:.4f})")
 
-                            # TODO implement tau based post mf1 optimization 
+                            # TODO implement tau based post mf1 optimization
 
                             model.train()
                             val_scores = [loss_val, acc_val]
@@ -484,6 +543,8 @@ for dataset in datasets:
                         report.write('###############################################################################\n')
 
                         report.write('\n\n')
+                        report.write(f"Train MF1: {train_mf1}\n")
+                        report.write(f"Train Loss: {train_scores[0]}\n")
                         report.write(f"Test Accuracy: {scores[1] * 100}\n")
                         report.write(f"Test Loss: {scores[0]}\n")
                         report.write('\n\n\n')
@@ -532,6 +593,18 @@ for dataset in datasets:
                             best_model_weight_path = _save_model_path
                             best_predictions = predictions
 
+                    # Delete training checkpoint (redundant with best_model) and save winner
+                    if not args.skip_train:
+                        if os.path.exists(save_name):
+                            os.remove(save_name)
+                        if best_model_weight_path:
+                            import shutil
+                            winner_ext = os.path.splitext(best_model_weight_path)[1].lstrip('.')
+                            winner_path = os.path.abspath(os.path.join(
+                                'trained_models', dataset, f"{file_prefix}_winner_model.{winner_ext}"))
+                            shutil.copy2(best_model_weight_path, winner_path)
+                            print(f"[model_save] Winner: {winner_path} (from {os.path.basename(best_model_weight_path)})")
+
                     text = f"Finished working on: {model_name} at: {datetime.now()} -> {time() - start}"
                     print(text)
                     report.write(f"{text}\n\n")
@@ -560,6 +633,23 @@ for dataset in datasets:
                     #except TypeError as e:
                     #    pass
 
+                    print(f"OBJECTIVE_OUTPUT: {objective_values}")
+
+                    if args.write_result_json:
+                        if len(datasets) > 1:
+                            print("WARNING: --write_result_json with multiple datasets is not supported; skipping JSON write", file=sys.stderr)
+                        else:
+                            import json
+                            result_path = Path(args.write_result_json)
+                            result_path.parent.mkdir(parents=True, exist_ok=True)
+                            result_data = {
+                                "objective_values": [float(v) for v in objective_values],
+                                "config_overrides": args.config_overrides,
+                                "state": "COMPLETE",
+                            }
+                            with open(result_path, 'w') as f:
+                                json.dump(result_data, f, indent=2)
+
                     return objective_values
 
 
@@ -569,6 +659,49 @@ for dataset in datasets:
                 N = args.optuna_predefine_params_N
                 if N < 0:
                     N = args.optuna_nsga_ii_population_size
+
+                # エリート注入
+                elite_injected = 0
+                if args.optuna_elite_max > 0:
+                    try:
+                        elite_candidates = mod.get_elite_trials_for_injection(
+                            study, dataset, max_n=args.optuna_elite_max
+                        )
+                        if elite_candidates:
+                            sampler = study.sampler
+                            if hasattr(sampler, '_GENERATION_KEY'):
+                                gen_key = sampler._GENERATION_KEY
+                            elif hasattr(sampler, '_get_generation_key'):
+                                gen_key = sampler._get_generation_key()
+                            else:
+                                gen_key = "nsga2:generation"
+
+                            completed = [t for t in study.trials
+                                         if t.state == optuna.trial.TrialState.COMPLETE]
+                            max_gen = max((t.system_attrs.get(gen_key, -1) for t in completed), default=-1)
+                            max_gen_count = sum(1 for t in completed
+                                                if t.system_attrs.get(gen_key, -1) == max_gen)
+                            population_size = args.optuna_nsga_ii_population_size
+                            target_gen = max_gen + 1 if max_gen_count >= population_size else max_gen
+
+                            for elite_t in elite_candidates:
+                                study.add_trial(
+                                    optuna.trial.create_trial(
+                                        params=elite_t.params,
+                                        distributions=elite_t.distributions,
+                                        values=elite_t.values,
+                                        state=optuna.trial.TrialState.COMPLETE,
+                                        system_attrs={gen_key: target_gen},
+                                        user_attrs={"elite_injected": True},
+                                    )
+                                )
+                                elite_injected += 1
+                            print(f"Injected {elite_injected} elite trials into population "
+                                  f"(generation={target_gen})")
+                    except AttributeError:
+                        pass
+
+                N = max(0, N - elite_injected)
 
                 for i in range(N):
                     trial = study.ask()
@@ -590,6 +723,7 @@ for dataset in datasets:
                 optuna_utils.commit_finished_results_to_optuna_dbs(
                     args.optuna_finished_predefined_trials_dir,
                     committed_dir=args.optuna_committed_results_dir,
+                    num_seeds=args.optuna_num_seeds,
                 )
             else:
                 study.optimize(objective, n_trials=args.optuna_num_of_trial)

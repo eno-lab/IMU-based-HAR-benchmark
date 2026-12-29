@@ -6,6 +6,13 @@ from ..core import DataReader
 
 
 class OpportunityRealLastLabel(DataReader):
+    _source_hz = 30
+    _sensor_metadata = {
+        **{i: {'location': loc, 'channels': [('acc', 3), ('gyro', 3), ('mag', 3)]}
+           for i, loc in enumerate(['back', 'rua', 'rla', 'lua', 'lla'])},
+        -1: {'location': 'other', 'channels': [('unknown', 32)]},
+    }
+
     def __init__(self, dataset):
         # names are from label_legend.txt of Opportunity dataset
         # except 0-ie Other, which is an additional label
@@ -162,7 +169,7 @@ class OpportunityRealLastLabel(DataReader):
         cols = [x-1 for x in cols[:-1]] # remove label
         _cols = self._cols[:-1] # remove label
 
-        col_filter =  np.in1d(_cols, cols)
+        col_filter =  np.isin(_cols, cols).ravel()
 
         return files, label_map, x_col_filter
 
