@@ -1,5 +1,6 @@
 import os
 import gc
+import inspect
 import sys
 import re
 import pandas as pd
@@ -345,8 +346,10 @@ for dataset in datasets:
                         if args.optuna:
                             hyperparameters  = mod.get_optim_config(dataset, trial, lr_magnif=lr_magnif)
                         else:
+                            # Only some models take config_overrides here; for the others, the update below is enough
+                            takes = 'config_overrides' in inspect.signature(mod.get_config).parameters
                             hyperparameters  = mod.get_config(dataset, lr_magnif=lr_magnif,
-                                                              config_overrides=_config_overrides)
+                                                              **({'config_overrides': _config_overrides} if takes else {}))
 
                         hyperparameters.update(_config_overrides)
 
